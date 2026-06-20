@@ -17,7 +17,6 @@ import com.mqf.personalplanning.memory.model.MemoryTag;
 import com.mqf.personalplanning.memory.repository.ExtractedActionRepository;
 import com.mqf.personalplanning.memory.repository.MemoryRepository;
 import com.mqf.personalplanning.memory.repository.MemoryTagRepository;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -42,7 +41,7 @@ public class MemoryIngestService {
     private final MemoryRepository memoryRepository;
     private final MemoryTagRepository tagRepository;
     private final ExtractedActionRepository actionRepository;
-    private final ObjectProvider<EmbeddingApplicationService> embeddingApplicationServices;
+    private final EmbeddingApplicationService embeddingApplicationService;
     private final boolean embeddingEnabled;
     private final Clock clock;
     private final TagNormalizer tagNormalizer;
@@ -54,7 +53,7 @@ public class MemoryIngestService {
             MemoryRepository memoryRepository,
             MemoryTagRepository tagRepository,
             ExtractedActionRepository actionRepository,
-            ObjectProvider<EmbeddingApplicationService> embeddingApplicationServices,
+            EmbeddingApplicationService embeddingApplicationService,
             @Value("${app.ai.embedding.enabled:true}") boolean embeddingEnabled,
             @Value("${app.ai.extraction.max-tags:8}") int maxTags,
             @Value("${app.ai.extraction.max-actions:5}") int maxActions,
@@ -65,7 +64,7 @@ public class MemoryIngestService {
         this.memoryRepository = memoryRepository;
         this.tagRepository = tagRepository;
         this.actionRepository = actionRepository;
-        this.embeddingApplicationServices = embeddingApplicationServices;
+        this.embeddingApplicationService = embeddingApplicationService;
         this.embeddingEnabled = embeddingEnabled;
         this.clock = clock;
         this.tagNormalizer = new TagNormalizer(maxTags);
@@ -174,11 +173,6 @@ public class MemoryIngestService {
     }
 
     private void generateEmbedding(UUID userId, UUID recordId) {
-        EmbeddingApplicationService embeddingApplicationService = embeddingApplicationServices.getIfAvailable();
-        if (embeddingApplicationService == null) {
-            return;
-        }
-
         try {
             embeddingApplicationService.generateForMemory(userId, recordId);
         } catch (RuntimeException exception) {
