@@ -71,6 +71,7 @@ public class ExtractedActionRepository {
                         order by
                           case when due_at is null then 1 else 0 end,
                           due_at asc,
+                          case when due_at is null and status = 'open' then 0 else 1 end,
                           created_at desc,
                           id
                         limit :limit
