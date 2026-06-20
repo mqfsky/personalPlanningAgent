@@ -1,0 +1,15 @@
+package com.mqf.personalplanning.common.api;
+
+public enum ErrorCode {
+    VALIDATION_FAILED,
+    AUTHENTICATION_REQUIRED,
+    ACCESS_DENIED,
+    NOT_FOUND,
+    AI_EXTRACTION_FAILED,
+    INVALID_AI_OUTPUT,
+    EMBEDDING_FAILED,
+    SKILL_INVOCATION_FAILED,
+    MCP_INVOCATION_FAILED,
+    CONFLICT,
+    INTERNAL_ERROR
+}
