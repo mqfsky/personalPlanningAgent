@@ -203,11 +203,25 @@ public class MemoryIngestService {
     private void generateEmbedding(UUID userId, UUID recordId) {
         try {
             embeddingApplicationService.generateForMemory(userId, recordId);
+        } catch (ApiException exception) {
+            if (isTerminalEmbeddingFailure(exception)) {
+                throw exception;
+            }
+            markEmbeddingRetryableFailed(userId, recordId);
         } catch (RuntimeException exception) {
-            embeddingFailureTransaction.executeWithoutResult(status ->
-                    memoryRepository.updateEmbeddingStatus(userId, recordId, EmbeddingStatus.RETRYABLE_FAILED)
-            );
+            markEmbeddingRetryableFailed(userId, recordId);
         }
+    }
+
+    private boolean isTerminalEmbeddingFailure(ApiException exception) {
+        return exception.errorCode() == ErrorCode.EMBEDDING_FAILED
+                && exception.status() == HttpStatus.BAD_GATEWAY;
+    }
+
+    private void markEmbeddingRetryableFailed(UUID userId, UUID recordId) {
+        embeddingFailureTransaction.executeWithoutResult(status ->
+                memoryRepository.updateEmbeddingStatus(userId, recordId, EmbeddingStatus.RETRYABLE_FAILED)
+        );
     }
 
     public record IngestedMemory(

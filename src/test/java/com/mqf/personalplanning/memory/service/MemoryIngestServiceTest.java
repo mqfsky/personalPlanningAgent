@@ -34,6 +34,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -281,6 +282,37 @@ class MemoryIngestServiceTest {
         }
     }
 
+    @Nested
+    @Import({MemoryIngestExtractionTestConfig.class, DimensionMismatchEmbeddingTestConfig.class})
+    @TestPropertySource(properties = "app.ai.embedding.enabled=true")
+    class TerminalEmbeddingFailure extends PostgresIntegrationTest {
+
+        @Autowired
+        UserRepository userRepository;
+        @Autowired
+        MemoryIngestService ingestService;
+        @Autowired
+        MemoryRepository memoryRepository;
+
+        @Test
+        void embeddingDimensionMismatchKeepsFailedStatusFromEmbeddingService() {
+            AppUser user = insertUser(userRepository, "erin");
+
+            assertThatThrownBy(() -> ingestService.ingest(user.id(), "Read a RAG paper", "manual"))
+                    .isInstanceOfSatisfying(ApiException.class, exception -> {
+                        assertThat(exception.errorCode()).isEqualTo(ErrorCode.EMBEDDING_FAILED);
+                        assertThat(exception.status()).isEqualTo(HttpStatus.BAD_GATEWAY);
+                        assertThat(exception.getMessage()).isEqualTo("embedding dimension mismatch");
+                    });
+
+            MemoryRecord record = memoryRepository.search(
+                    user.id(),
+                    new MemoryRepository.MemorySearchCriteria(null, null, null, null, null, 1)
+            ).getFirst().record();
+            assertThat(record.embeddingStatus()).isEqualTo(EmbeddingStatus.FAILED);
+        }
+    }
+
     private static AppUser insertUser(UserRepository userRepository, String usernamePrefix) {
         OffsetDateTime now = OffsetDateTime.parse("2026-06-20T13:00:00+08:00");
         AppUser user = new AppUser(
@@ -378,6 +410,29 @@ class ThrowingEmbeddingTestConfig {
     EmbeddingApplicationService embeddingApplicationService() {
         return (userId, memoryRecordId) -> {
             throw new IllegalStateException("embedding backend unavailable");
+        };
+    }
+}
+
+@TestConfiguration
+class DimensionMismatchEmbeddingTestConfig {
+
+    @Bean
+    EmbeddingApplicationService embeddingApplicationService(
+            MemoryRepository memoryRepository,
+            PlatformTransactionManager transactionManager
+    ) {
+        TransactionTemplate terminalFailureTransaction = new TransactionTemplate(transactionManager);
+        terminalFailureTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return (userId, memoryRecordId) -> {
+            terminalFailureTransaction.executeWithoutResult(status ->
+                    memoryRepository.updateEmbeddingStatus(userId, memoryRecordId, EmbeddingStatus.FAILED)
+            );
+            throw new ApiException(
+                    ErrorCode.EMBEDDING_FAILED,
+                    HttpStatus.BAD_GATEWAY,
+                    "embedding dimension mismatch"
+            );
         };
     }
 }
