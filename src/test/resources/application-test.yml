@@ -1,0 +1,16 @@
+spring:
+  flyway:
+    enabled: false
+  ai:
+    openai:
+      api-key: test-key
+      base-url: http://localhost:65535
+
+app:
+  admin:
+    username: admin
+    password: test-password
+    password-hash: ""
+  ai:
+    embedding:
+      enabled: false
