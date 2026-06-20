@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Personal Planning Agent Debug</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f7f8fa;
+      --panel: #ffffff;
+      --text: #18202a;
+      --muted: #667085;
+      --line: #d9dee7;
+      --accent: #116f61;
+      --accent-strong: #0b5147;
+      --danger: #a33b2f;
+      --code: #101828;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-width: 320px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.45;
+    }
+
+    header {
+      border-bottom: 1px solid var(--line);
+      background: var(--panel);
+    }
+
+    .bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 18px 20px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 700;
+    }
+
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(300px, 420px);
+      gap: 20px;
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      align-content: start;
+    }
+
+    section {
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+      padding: 16px;
+    }
+
+    .wide {
+      grid-column: 1 / -1;
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 0.98rem;
+      font-weight: 700;
+    }
+
+    label {
+      display: block;
+      margin: 10px 0 6px;
+      color: var(--muted);
+      font-size: 0.82rem;
+      font-weight: 650;
+    }
+
+    input,
+    textarea,
+    select {
+      width: 100%;
+      max-width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #fff;
+      color: var(--text);
+      font: inherit;
+      padding: 9px 10px;
+    }
+
+    textarea {
+      min-height: 96px;
+      resize: vertical;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    button {
+      min-height: 36px;
+      border: 0;
+      border-radius: 6px;
+      background: var(--accent);
+      color: #fff;
+      cursor: pointer;
+      font: inherit;
+      font-weight: 700;
+      padding: 8px 12px;
+    }
+
+    button.secondary {
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--text);
+    }
+
+    button.danger {
+      background: var(--danger);
+    }
+
+    button:hover {
+      background: var(--accent-strong);
+    }
+
+    button.secondary:hover {
+      background: #eef2f6;
+    }
+
+    button.danger:hover {
+      background: #7d2d24;
+    }
+
+    .output-panel {
+      position: sticky;
+      top: 12px;
+      align-self: start;
+    }
+
+    pre {
+      min-height: 520px;
+      max-height: calc(100vh - 160px);
+      overflow: auto;
+      margin: 0;
+      border-radius: 6px;
+      background: var(--code);
+      color: #eef4ff;
+      padding: 14px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font: 0.86rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    }
+
+    .hint {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    @media (max-width: 900px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+
+      .output-panel {
+        position: static;
+      }
+
+      pre {
+        min-height: 320px;
+        max-height: none;
+      }
+    }
+
+    @media (max-width: 620px) {
+      .bar,
+      main {
+        padding-left: 14px;
+        padding-right: 14px;
+      }
+
+      .grid,
+      .row {
+        grid-template-columns: 1fr;
+      }
+
+      section {
+        padding: 14px;
+      }
+
+      button {
+        flex: 1 1 140px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="bar">
+      <h1>Personal Planning Agent Debug</h1>
+      <button id="healthButton" class="secondary" type="button">Health</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="grid">
+      <section>
+        <h2>Login</h2>
+        <label for="username">Username</label>
+        <input id="username" autocomplete="username" value="admin">
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password">
+        <div class="buttons">
+          <button id="loginButton" type="button">Login</button>
+          <button id="logoutButton" class="danger" type="button">Logout</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Timeline</h2>
+        <div class="row">
+          <div>
+            <label for="memoryLimit">Limit</label>
+            <input id="memoryLimit" type="number" min="1" max="100" value="20">
+          </div>
+          <div>
+            <label for="memoryKeyword">Keyword</label>
+            <input id="memoryKeyword" placeholder="optional">
+          </div>
+        </div>
+        <div class="buttons">
+          <button id="timelineButton" type="button">Load Timeline</button>
+          <button id="tagsButton" class="secondary" type="button">Load Tags</button>
+        </div>
+      </section>
+
+      <section class="wide">
+        <h2>Memory Ingest</h2>
+        <label for="memoryText">Text</label>
+        <textarea id="memoryText">Met Alex today. Follow up next Friday about the planning prototype.</textarea>
+        <div class="row">
+          <div>
+            <label for="memorySource">Source</label>
+            <input id="memorySource" value="debug-ui">
+          </div>
+          <div>
+            <label for="memoryType">Patch type</label>
+            <select id="memoryType">
+              <option value="">none</option>
+              <option value="event">event</option>
+              <option value="preference">preference</option>
+              <option value="fact">fact</option>
+              <option value="note">note</option>
+            </select>
+          </div>
+        </div>
+        <div class="buttons">
+          <button id="ingestButton" type="button">Ingest Memory</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Actions</h2>
+        <div class="row">
+          <div>
+            <label for="actionStatus">Status</label>
+            <select id="actionStatus">
+              <option value="">any</option>
+              <option value="open">open</option>
+              <option value="done">done</option>
+            </select>
+          </div>
+          <div>
+            <label for="actionLimit">Limit</label>
+            <input id="actionLimit" type="number" min="1" max="100" value="20">
+          </div>
+        </div>
+        <div class="buttons">
+          <button id="actionsButton" type="button">Load Actions</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Skills</h2>
+        <label for="skillName">Skill</label>
+        <input id="skillName" value="echo">
+        <label for="skillInput">Input JSON</label>
+        <textarea id="skillInput">{"message":"hello skill"}</textarea>
+        <div class="buttons">
+          <button id="skillsButton" class="secondary" type="button">List Skills</button>
+          <button id="invokeSkillButton" type="button">Invoke Skill</button>
+        </div>
+      </section>
+
+      <section class="wide">
+        <h2>MCP Smoke</h2>
+        <label for="mcpTool">Tool</label>
+        <input id="mcpTool" value="smoke.echo">
+        <label for="mcpInput">Input JSON</label>
+        <textarea id="mcpInput">{"message":"hello mcp"}</textarea>
+        <div class="buttons">
+          <button id="mcpServersButton" class="secondary" type="button">List MCP Servers</button>
+          <button id="invokeMcpButton" type="button">Invoke MCP Tool</button>
+        </div>
+      </section>
+    </div>
+
+    <section class="output-panel">
+      <h2>Output</h2>
+      <pre id="output">Ready.</pre>
+      <p class="hint">Responses are shown exactly as returned by the local API.</p>
+    </section>
+  </main>
+
+  <script>
+    const output = document.querySelector("#output");
+
+    function value(id) {
+      return document.querySelector(id).value.trim();
+    }
+
+    function show(label, payload) {
+      output.textContent = `${label}\n${JSON.stringify(payload, null, 2)}`;
+    }
+
+    function showError(label, error) {
+      output.textContent = `${label}\n${error.stack || error.message || String(error)}`;
+    }
+
+    function parseJsonInput(selector) {
+      const text = value(selector);
+      if (!text) {
+        return {};
+      }
+      return JSON.parse(text);
+    }
+
+    function query(params) {
+      const search = new URLSearchParams();
+      Object.entries(params).forEach(([key, val]) => {
+        if (val !== "") {
+          search.set(key, val);
+        }
+      });
+      return search.toString();
+    }
+
+    async function request(label, path, options = {}) {
+      try {
+        const response = await fetch(path, {
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            ...(options.headers || {})
+          },
+          ...options
+        });
+        const contentType = response.headers.get("content-type") || "";
+        const payload = contentType.includes("application/json")
+          ? await response.json()
+          : await response.text();
+        show(`${label} ${response.status}`, payload);
+      } catch (error) {
+        showError(`${label} failed`, error);
+      }
+    }
+
+    document.querySelector("#healthButton").addEventListener("click", () => {
+      request("GET /api/health", "/api/health");
+    });
+
+    document.querySelector("#loginButton").addEventListener("click", () => {
+      request("POST /api/auth/login", "/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({
+          username: value("#username"),
+          password: value("#password")
+        })
+      });
+    });
+
+    document.querySelector("#logoutButton").addEventListener("click", () => {
+      request("POST /api/auth/logout", "/api/auth/logout", { method: "POST" });
+    });
+
+    document.querySelector("#ingestButton").addEventListener("click", () => {
+      request("POST /api/memories/ingest", "/api/memories/ingest", {
+        method: "POST",
+        body: JSON.stringify({
+          text: value("#memoryText"),
+          source: value("#memorySource")
+        })
+      });
+    });
+
+    document.querySelector("#timelineButton").addEventListener("click", () => {
+      const qs = query({
+        limit: value("#memoryLimit"),
+        keyword: value("#memoryKeyword"),
+        type: value("#memoryType")
+      });
+      request("GET /api/memories", `/api/memories${qs ? `?${qs}` : ""}`);
+    });
+
+    document.querySelector("#tagsButton").addEventListener("click", () => {
+      request("GET /api/tags", "/api/tags");
+    });
+
+    document.querySelector("#actionsButton").addEventListener("click", () => {
+      const qs = query({
+        status: value("#actionStatus"),
+        limit: value("#actionLimit")
+      });
+      request("GET /api/actions", `/api/actions${qs ? `?${qs}` : ""}`);
+    });
+
+    document.querySelector("#skillsButton").addEventListener("click", () => {
+      request("GET /api/skills", "/api/skills");
+    });
+
+    document.querySelector("#invokeSkillButton").addEventListener("click", () => {
+      request(`POST /api/skills/${value("#skillName")}/invoke`, `/api/skills/${value("#skillName")}/invoke`, {
+        method: "POST",
+        body: JSON.stringify(parseJsonInput("#skillInput"))
+      });
+    });
+
+    document.querySelector("#mcpServersButton").addEventListener("click", () => {
+      request("GET /api/mcp/servers", "/api/mcp/servers");
+    });
+
+    document.querySelector("#invokeMcpButton").addEventListener("click", () => {
+      request(`POST /api/mcp/tools/${value("#mcpTool")}/invoke`, `/api/mcp/tools/${value("#mcpTool")}/invoke`, {
+        method: "POST",
+        body: JSON.stringify(parseJsonInput("#mcpInput"))
+      });
+    });
+  </script>
+</body>
+</html>
