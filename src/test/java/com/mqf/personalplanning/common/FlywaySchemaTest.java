@@ -60,8 +60,8 @@ class FlywaySchemaTest extends PostgresIntegrationTest {
         assertColumn(columns, "memory_records", "id", "uuid", null, false);
         assertColumn(columns, "memory_records", "user_id", "uuid", null, false);
         assertColumn(columns, "memory_records", "raw_text", "text", null, false);
-        assertColumn(columns, "memory_records", "normalized_title", "varchar", 180, true);
-        assertColumn(columns, "memory_records", "summary", "text", null, true);
+        assertColumn(columns, "memory_records", "normalized_title", "varchar", 180, false);
+        assertColumn(columns, "memory_records", "summary", "text", null, false);
         assertColumn(columns, "memory_records", "type", "varchar", 40, false);
         assertColumn(columns, "memory_records", "source", "varchar", 60, false);
         assertColumn(columns, "memory_records", "embedding_status", "varchar", 40, false);
