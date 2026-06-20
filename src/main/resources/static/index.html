@@ -273,13 +273,17 @@
             <input id="memorySource" value="debug-ui">
           </div>
           <div>
-            <label for="memoryType">Patch type</label>
+            <label for="memoryType">Timeline type</label>
             <select id="memoryType">
-              <option value="">none</option>
-              <option value="event">event</option>
-              <option value="preference">preference</option>
-              <option value="fact">fact</option>
-              <option value="note">note</option>
+              <option value="">all</option>
+              <option value="task">task</option>
+              <option value="idea">idea</option>
+              <option value="learning">learning</option>
+              <option value="interview">interview</option>
+              <option value="project">project</option>
+              <option value="life">life</option>
+              <option value="review">review</option>
+              <option value="other">other</option>
             </select>
           </div>
         </div>
@@ -362,6 +366,14 @@
         return {};
       }
       return JSON.parse(text);
+    }
+
+    function withJsonInput(selector, callback) {
+      try {
+        callback(parseJsonInput(selector));
+      } catch (error) {
+        showError("Invalid JSON", error);
+      }
     }
 
     function query(params) {
@@ -448,9 +460,11 @@
     });
 
     document.querySelector("#invokeSkillButton").addEventListener("click", () => {
-      request(`POST /api/skills/${value("#skillName")}/invoke`, `/api/skills/${value("#skillName")}/invoke`, {
-        method: "POST",
-        body: JSON.stringify(parseJsonInput("#skillInput"))
+      withJsonInput("#skillInput", input => {
+        request(`POST /api/skills/${value("#skillName")}/invoke`, `/api/skills/${value("#skillName")}/invoke`, {
+          method: "POST",
+          body: JSON.stringify(input)
+        });
       });
     });
 
@@ -459,9 +473,11 @@
     });
 
     document.querySelector("#invokeMcpButton").addEventListener("click", () => {
-      request(`POST /api/mcp/tools/${value("#mcpTool")}/invoke`, `/api/mcp/tools/${value("#mcpTool")}/invoke`, {
-        method: "POST",
-        body: JSON.stringify(parseJsonInput("#mcpInput"))
+      withJsonInput("#mcpInput", input => {
+        request(`POST /api/mcp/tools/${value("#mcpTool")}/invoke`, `/api/mcp/tools/${value("#mcpTool")}/invoke`, {
+          method: "POST",
+          body: JSON.stringify(input)
+        });
       });
     });
   </script>
