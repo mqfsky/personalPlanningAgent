@@ -1,13 +1,14 @@
 package com.mqf.personalplanning.ai;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.document.Document;
-import org.springframework.ai.embedding.Embedding;
-import org.springframework.ai.embedding.EmbeddingModel;
-import org.springframework.ai.embedding.EmbeddingRequest;
-import org.springframework.ai.embedding.EmbeddingResponse;
+import org.springframework.ai.model.openai.autoconfigure.OpenAiEmbeddingAutoConfiguration;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,11 +17,15 @@ class AiEmbeddingConfigurationTest {
 
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
             .withPropertyValues("app.ai.embedding.enabled=true")
-            .withBean(EmbeddingModel.class, TestEmbeddingModel::new)
-            .withUserConfiguration(AiEmbeddingConfiguration.class);
+            .withPropertyValues("spring.ai.openai.api-key=test-key")
+            .withPropertyValues("spring.ai.openai.base-url=http://localhost:65535")
+            .withConfiguration(AutoConfigurations.of(
+                    OpenAiEmbeddingAutoConfiguration.class,
+                    AiEmbeddingConfiguration.class
+            ));
 
     @Test
-    void enabledEmbeddingWithModelCreatesSpringAiEmbeddingPort() {
+    void enabledOpenAiEmbeddingAutoConfigurationCreatesSpringAiEmbeddingPort() {
         contextRunner.run(context -> {
             assertThat(context).hasNotFailed();
             assertThat(context).hasSingleBean(EmbeddingPort.class);
@@ -28,16 +33,20 @@ class AiEmbeddingConfigurationTest {
         });
     }
 
-    static class TestEmbeddingModel implements EmbeddingModel {
-
-        @Override
-        public EmbeddingResponse call(EmbeddingRequest request) {
-            return new EmbeddingResponse(List.of(new Embedding(new float[]{1.0f}, 0)));
+    @Test
+    void autoConfigurationImportsRegistersAiEmbeddingConfiguration() throws Exception {
+        List<String> imports = new ArrayList<>();
+        var resources = getClass().getClassLoader()
+                .getResources("META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports");
+        while (resources.hasMoreElements()) {
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    resources.nextElement().openStream(),
+                    StandardCharsets.UTF_8
+            ))) {
+                imports.addAll(reader.lines().toList());
+            }
         }
 
-        @Override
-        public float[] embed(Document document) {
-            return new float[]{1.0f};
-        }
+        assertThat(imports).contains(AiEmbeddingConfiguration.class.getName());
     }
 }
