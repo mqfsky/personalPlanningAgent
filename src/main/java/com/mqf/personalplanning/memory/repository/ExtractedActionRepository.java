@@ -58,6 +58,33 @@ public class ExtractedActionRepository {
                 .list();
     }
 
+    public List<ExtractedAction> search(UUID userId, ActionSearchCriteria criteria) {
+        return jdbcClient.sql("""
+                        select id, user_id, memory_record_id, title, due_at, reminder_intent,
+                               status, created_at, updated_at
+                        from extracted_actions
+                        where user_id = :userId
+                          and (cast(:status as text) is null or status = cast(:status as text))
+                          and (cast(:dueFrom as timestamptz) is null or due_at >= cast(:dueFrom as timestamptz))
+                          and (cast(:dueTo as timestamptz) is null or due_at <= cast(:dueTo as timestamptz))
+                          and (cast(:memoryId as uuid) is null or memory_record_id = cast(:memoryId as uuid))
+                        order by
+                          case when due_at is null then 1 else 0 end,
+                          due_at asc,
+                          created_at desc,
+                          id
+                        limit :limit
+                        """)
+                .param("userId", userId)
+                .param("status", criteria.status() == null ? null : criteria.status().wireValue())
+                .param("dueFrom", criteria.dueFrom())
+                .param("dueTo", criteria.dueTo())
+                .param("memoryId", criteria.memoryId())
+                .param("limit", criteria.limit())
+                .query(this::mapAction)
+                .list();
+    }
+
     private ExtractedAction mapAction(ResultSet resultSet, int rowNumber) throws SQLException {
         return new ExtractedAction(
                 resultSet.getObject("id", UUID.class),
@@ -70,5 +97,14 @@ public class ExtractedActionRepository {
                 resultSet.getObject("created_at", OffsetDateTime.class),
                 resultSet.getObject("updated_at", OffsetDateTime.class)
         );
+    }
+
+    public record ActionSearchCriteria(
+            ActionStatus status,
+            OffsetDateTime dueFrom,
+            OffsetDateTime dueTo,
+            UUID memoryId,
+            int limit
+    ) {
     }
 }

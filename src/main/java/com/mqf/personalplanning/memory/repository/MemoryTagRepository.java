@@ -62,6 +62,19 @@ public class MemoryTagRepository {
                 .update();
     }
 
+    public void deleteLinks(UUID userId, UUID memoryRecordId) {
+        jdbcClient.sql("""
+                        delete from memory_record_tags mrt
+                        using memory_records mr
+                        where mrt.memory_record_id = mr.id
+                          and mr.user_id = :userId
+                          and mr.id = :memoryRecordId
+                        """)
+                .param("userId", userId)
+                .param("memoryRecordId", memoryRecordId)
+                .update();
+    }
+
     public List<MemoryTag> findByMemoryId(UUID userId, UUID memoryRecordId) {
         return jdbcClient.sql("""
                         select mt.id, mt.user_id, mt.name, mt.normalized_name, mt.created_at
@@ -84,7 +97,7 @@ public class MemoryTagRepository {
                         select id, user_id, name, normalized_name, created_at
                         from memory_tags
                         where user_id = :userId
-                        order by name
+                        order by normalized_name
                         """)
                 .param("userId", userId)
                 .query(this::mapTag)
