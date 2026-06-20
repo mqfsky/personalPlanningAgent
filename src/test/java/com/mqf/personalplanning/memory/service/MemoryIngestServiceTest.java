@@ -313,6 +313,30 @@ class MemoryIngestServiceTest {
         }
     }
 
+    @Nested
+    @Import({MemoryIngestExtractionTestConfig.class, BadGatewayEmbeddingFailureTestConfig.class})
+    @TestPropertySource(properties = "app.ai.embedding.enabled=true")
+    class BadGatewayEmbeddingFailure extends PostgresIntegrationTest {
+
+        @Autowired
+        UserRepository userRepository;
+        @Autowired
+        MemoryIngestService ingestService;
+        @Autowired
+        MemoryRepository memoryRepository;
+
+        @Test
+        void nonDimensionEmbeddingBadGatewayIsRetryable() {
+            AppUser user = insertUser(userRepository, "frank");
+
+            UUID recordId = ingestService.ingest(user.id(), "Read a RAG paper", "manual").id();
+
+            MemoryRecord record = memoryRepository.findDetail(user.id(), recordId).orElseThrow().record();
+            assertThat(record.rawText()).isEqualTo("Read a RAG paper");
+            assertThat(record.embeddingStatus()).isEqualTo(EmbeddingStatus.RETRYABLE_FAILED);
+        }
+    }
+
     private static AppUser insertUser(UserRepository userRepository, String usernamePrefix) {
         OffsetDateTime now = OffsetDateTime.parse("2026-06-20T13:00:00+08:00");
         AppUser user = new AppUser(
@@ -432,6 +456,21 @@ class DimensionMismatchEmbeddingTestConfig {
                     ErrorCode.EMBEDDING_FAILED,
                     HttpStatus.BAD_GATEWAY,
                     "embedding dimension mismatch"
+            );
+        };
+    }
+}
+
+@TestConfiguration
+class BadGatewayEmbeddingFailureTestConfig {
+
+    @Bean
+    EmbeddingApplicationService embeddingApplicationService() {
+        return (userId, memoryRecordId) -> {
+            throw new ApiException(
+                    ErrorCode.EMBEDDING_FAILED,
+                    HttpStatus.BAD_GATEWAY,
+                    "embedding service down"
             );
         };
     }

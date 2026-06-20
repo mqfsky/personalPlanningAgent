@@ -25,6 +25,7 @@ public class MemoryEmbeddingRepository {
                         do update set embedding = excluded.embedding,
                                       model = excluded.model,
                                       generated_at = excluded.generated_at
+                        where memory_embeddings.user_id = excluded.user_id
                         """)
                 .param("memoryRecordId", memoryRecordId)
                 .param("userId", userId)

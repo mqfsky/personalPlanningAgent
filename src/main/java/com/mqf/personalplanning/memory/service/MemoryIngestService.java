@@ -215,7 +215,8 @@ public class MemoryIngestService {
 
     private boolean isTerminalEmbeddingFailure(ApiException exception) {
         return exception.errorCode() == ErrorCode.EMBEDDING_FAILED
-                && exception.status() == HttpStatus.BAD_GATEWAY;
+                && exception.status() == HttpStatus.BAD_GATEWAY
+                && "embedding dimension mismatch".equals(exception.getMessage());
     }
 
     private void markEmbeddingRetryableFailed(UUID userId, UUID recordId) {
