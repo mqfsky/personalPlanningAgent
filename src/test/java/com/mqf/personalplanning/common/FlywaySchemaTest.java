@@ -136,10 +136,19 @@ class FlywaySchemaTest extends PostgresIntegrationTest {
                 .contains("PRIMARY KEY (memory_record_id, tag_id)");
         assertThat(constraintDefinition("memory_embeddings_pkey"))
                 .contains("PRIMARY KEY (memory_record_id)");
+        assertThat(constraintDefinition("memory_records_id_user_id_unique"))
+                .contains("UNIQUE (id, user_id)");
+        assertThat(constraintDefinition("memory_tags_id_user_id_unique"))
+                .contains("UNIQUE (id, user_id)");
         assertThat(constraintDefinition("memory_tags_user_normalized_name_unique"))
                 .contains("UNIQUE (user_id, normalized_name)");
-        assertThat(constraintDefinition("extracted_actions_memory_record_id_fkey"))
-                .contains("FOREIGN KEY (memory_record_id)")
+        assertThat(constraintDefinition("extracted_actions_memory_record_owner_fkey"))
+                .contains("FOREIGN KEY (memory_record_id, user_id)")
+                .contains("REFERENCES memory_records(id, user_id)")
+                .contains("ON DELETE CASCADE");
+        assertThat(constraintDefinition("memory_embeddings_memory_record_owner_fkey"))
+                .contains("FOREIGN KEY (memory_record_id, user_id)")
+                .contains("REFERENCES memory_records(id, user_id)")
                 .contains("ON DELETE CASCADE");
         assertThat(constraintDefinition("skill_invocations_user_id_fkey"))
                 .contains("FOREIGN KEY (user_id)")
@@ -147,6 +156,8 @@ class FlywaySchemaTest extends PostgresIntegrationTest {
         assertThat(constraintDefinition("mcp_tool_invocations_user_id_fkey"))
                 .contains("FOREIGN KEY (user_id)")
                 .contains("ON DELETE SET NULL");
+        assertThat(functionCount("enforce_memory_record_tag_owner")).isEqualTo(1);
+        assertThat(triggerCount("memory_record_tags_owner_check", "memory_record_tags")).isEqualTo(1);
 
         assertThat(indexDefinition("memory_record_tags_tag_idx"))
                 .contains("USING btree (tag_id)");
@@ -210,6 +221,30 @@ class FlywaySchemaTest extends PostgresIntegrationTest {
               and indexname = :indexName
             """).param("indexName", indexName)
                 .query(String.class)
+                .single();
+    }
+
+    private Integer functionCount(String functionName) {
+        return jdbcClient.sql("""
+            select count(*)
+            from pg_proc
+            where proname = :functionName
+            """).param("functionName", functionName)
+                .query(Integer.class)
+                .single();
+    }
+
+    private Integer triggerCount(String triggerName, String tableName) {
+        return jdbcClient.sql("""
+            select count(*)
+            from pg_trigger t
+            join pg_class c on c.oid = t.tgrelid
+            where not t.tgisinternal
+              and t.tgname = :triggerName
+              and c.relname = :tableName
+            """).param("triggerName", triggerName)
+                .param("tableName", tableName)
+                .query(Integer.class)
                 .single();
     }
 

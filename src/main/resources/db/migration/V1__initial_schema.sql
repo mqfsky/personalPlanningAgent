@@ -27,7 +27,8 @@ create table memory_records (
     ),
     constraint memory_records_embedding_status_check check (
         embedding_status in ('pending','completed','retryable_failed','failed','disabled')
-    )
+    ),
+    constraint memory_records_id_user_id_unique unique (id, user_id)
 );
 
 create table memory_tags (
@@ -36,7 +37,8 @@ create table memory_tags (
     name varchar(80) not null,
     normalized_name varchar(80) not null,
     created_at timestamptz not null default now(),
-    constraint memory_tags_user_normalized_name_unique unique (user_id, normalized_name)
+    constraint memory_tags_user_normalized_name_unique unique (user_id, normalized_name),
+    constraint memory_tags_id_user_id_unique unique (id, user_id)
 );
 
 create table memory_record_tags (
@@ -45,25 +47,53 @@ create table memory_record_tags (
     primary key (memory_record_id, tag_id)
 );
 
+create function enforce_memory_record_tag_owner()
+returns trigger
+language plpgsql
+as $$
+begin
+    if not exists (
+        select 1
+        from memory_records mr
+        join memory_tags mt on mt.id = new.tag_id
+        where mr.id = new.memory_record_id
+          and mr.user_id = mt.user_id
+    ) then
+        raise exception 'memory record and tag must belong to the same user';
+    end if;
+
+    return new;
+end;
+$$;
+
+create trigger memory_record_tags_owner_check
+before insert or update on memory_record_tags
+for each row
+execute function enforce_memory_record_tag_owner();
+
 create table extracted_actions (
     id uuid primary key,
     user_id uuid not null references users (id) on delete cascade,
-    memory_record_id uuid not null references memory_records (id) on delete cascade,
+    memory_record_id uuid not null,
     title varchar(180) not null,
     due_at timestamptz,
     reminder_intent boolean not null default false,
     status varchar(40) not null default 'open',
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
+    constraint extracted_actions_memory_record_owner_fkey
+        foreign key (memory_record_id, user_id) references memory_records (id, user_id) on delete cascade,
     constraint extracted_actions_status_check check (status in ('open','done','dismissed'))
 );
 
 create table memory_embeddings (
-    memory_record_id uuid primary key references memory_records (id) on delete cascade,
+    memory_record_id uuid primary key,
     user_id uuid not null references users (id) on delete cascade,
     embedding vector(1536) not null,
     model varchar(120) not null,
-    generated_at timestamptz not null default now()
+    generated_at timestamptz not null default now(),
+    constraint memory_embeddings_memory_record_owner_fkey
+        foreign key (memory_record_id, user_id) references memory_records (id, user_id) on delete cascade
 );
 
 create table skills (
