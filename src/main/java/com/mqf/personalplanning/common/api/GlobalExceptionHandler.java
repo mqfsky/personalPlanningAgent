@@ -1,5 +1,7 @@
 package com.mqf.personalplanning.common.api;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -12,6 +14,8 @@ import java.util.UUID;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ApiResponse<Void>> handleMethodArgumentNotValid(MethodArgumentNotValidException exception) {
@@ -34,8 +38,16 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    ResponseEntity<ApiResponse<Void>> handleException() {
-        return error(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_ERROR, "Internal server error", FieldErrorMap.empty());
+    ResponseEntity<ApiResponse<Void>> handleException(Exception exception) {
+        String debugId = UUID.randomUUID().toString();
+        LOGGER.error("Unhandled exception debugId={}", debugId, exception);
+        return error(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                ErrorCode.INTERNAL_ERROR,
+                "Internal server error",
+                FieldErrorMap.empty(),
+                debugId
+        );
     }
 
     private ResponseEntity<ApiResponse<Void>> error(
@@ -44,7 +56,17 @@ public class GlobalExceptionHandler {
             String message,
             Map<String, String> fieldErrors
     ) {
-        ApiError error = new ApiError(errorCode.name(), message, UUID.randomUUID().toString(), fieldErrors);
+        return error(status, errorCode, message, fieldErrors, UUID.randomUUID().toString());
+    }
+
+    private ResponseEntity<ApiResponse<Void>> error(
+            HttpStatus status,
+            ErrorCode errorCode,
+            String message,
+            Map<String, String> fieldErrors,
+            String debugId
+    ) {
+        ApiError error = new ApiError(errorCode.name(), message, debugId, fieldErrors);
         return ResponseEntity.status(status).body(ApiResponse.error(error));
     }
 }
