@@ -1,0 +1,202 @@
+package com.mqf.personalplanning.memory.service;
+
+import com.mqf.personalplanning.ai.AiExtractionService;
+import com.mqf.personalplanning.common.api.ApiException;
+import com.mqf.personalplanning.common.api.ErrorCode;
+import com.mqf.personalplanning.common.time.AppClock;
+import com.mqf.personalplanning.memory.domain.ActionStatus;
+import com.mqf.personalplanning.memory.domain.EmbeddingStatus;
+import com.mqf.personalplanning.memory.domain.ExtractedActionDraft;
+import com.mqf.personalplanning.memory.domain.MemoryExtractionDraft;
+import com.mqf.personalplanning.memory.domain.MemoryExtractionValidator;
+import com.mqf.personalplanning.memory.domain.MemoryType;
+import com.mqf.personalplanning.memory.domain.TagNormalizer;
+import com.mqf.personalplanning.memory.model.ExtractedAction;
+import com.mqf.personalplanning.memory.model.MemoryRecord;
+import com.mqf.personalplanning.memory.model.MemoryTag;
+import com.mqf.personalplanning.memory.repository.ExtractedActionRepository;
+import com.mqf.personalplanning.memory.repository.MemoryRepository;
+import com.mqf.personalplanning.memory.repository.MemoryTagRepository;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Clock;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+public class MemoryIngestService {
+
+    private static final int MAX_RAW_TEXT_LENGTH = 12_000;
+
+    private final AiExtractionService aiExtractionService;
+    private final MemoryRepository memoryRepository;
+    private final MemoryTagRepository tagRepository;
+    private final ExtractedActionRepository actionRepository;
+    private final ObjectProvider<EmbeddingApplicationService> embeddingApplicationServices;
+    private final boolean embeddingEnabled;
+    private final Clock clock;
+    private final TagNormalizer tagNormalizer;
+    private final MemoryExtractionValidator extractionValidator;
+    private final TransactionTemplate embeddingFailureTransaction;
+
+    public MemoryIngestService(
+            AiExtractionService aiExtractionService,
+            MemoryRepository memoryRepository,
+            MemoryTagRepository tagRepository,
+            ExtractedActionRepository actionRepository,
+            ObjectProvider<EmbeddingApplicationService> embeddingApplicationServices,
+            @Value("${app.ai.embedding.enabled:true}") boolean embeddingEnabled,
+            @Value("${app.ai.extraction.max-tags:8}") int maxTags,
+            @Value("${app.ai.extraction.max-actions:5}") int maxActions,
+            Clock clock,
+            PlatformTransactionManager transactionManager
+    ) {
+        this.aiExtractionService = aiExtractionService;
+        this.memoryRepository = memoryRepository;
+        this.tagRepository = tagRepository;
+        this.actionRepository = actionRepository;
+        this.embeddingApplicationServices = embeddingApplicationServices;
+        this.embeddingEnabled = embeddingEnabled;
+        this.clock = clock;
+        this.tagNormalizer = new TagNormalizer(maxTags);
+        this.extractionValidator = new MemoryExtractionValidator(this.tagNormalizer, maxActions);
+        this.embeddingFailureTransaction = new TransactionTemplate(transactionManager);
+        this.embeddingFailureTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    @Transactional
+    public IngestedMemory ingest(UUID userId, String rawText, String source) {
+        validateRawText(rawText);
+
+        OffsetDateTime now = AppClock.now(clock);
+        MemoryExtractionDraft draft = extractionValidator.validate(aiExtractionService.extract(rawText));
+        UUID recordId = UUID.randomUUID();
+        EmbeddingStatus embeddingStatus = embeddingEnabled ? EmbeddingStatus.PENDING : EmbeddingStatus.DISABLED;
+        MemoryRecord record = new MemoryRecord(
+                recordId,
+                userId,
+                rawText,
+                draft.title(),
+                draft.summary(),
+                draft.type(),
+                draft.occurredAt(),
+                source,
+                embeddingStatus,
+                now,
+                now
+        );
+        memoryRepository.insert(record);
+
+        List<MemoryTag> tags = tagNormalizer.normalize(draft.tags()).stream()
+                .map(tag -> tagRepository.findOrCreate(userId, tag, now))
+                .toList();
+        tags.forEach(tag -> tagRepository.link(recordId, tag.id()));
+
+        List<ExtractedAction> actions = draft.actions().stream()
+                .map(action -> toAction(userId, recordId, action, now))
+                .toList();
+        actions.forEach(actionRepository::insert);
+
+        if (embeddingEnabled) {
+            registerEmbeddingGeneration(userId, recordId);
+        }
+
+        return new IngestedMemory(
+                recordId,
+                record.normalizedTitle(),
+                record.summary(),
+                record.type(),
+                tags,
+                actions,
+                record.occurredAt(),
+                record.embeddingStatus()
+        );
+    }
+
+    private void validateRawText(String rawText) {
+        if (rawText == null || rawText.isBlank()) {
+            throw new ApiException(
+                    ErrorCode.VALIDATION_FAILED,
+                    HttpStatus.BAD_REQUEST,
+                    "text must not be blank"
+            );
+        }
+        if (rawText.length() > MAX_RAW_TEXT_LENGTH) {
+            throw new ApiException(
+                    ErrorCode.VALIDATION_FAILED,
+                    HttpStatus.BAD_REQUEST,
+                    "text exceeds 12000 characters"
+            );
+        }
+    }
+
+    private ExtractedAction toAction(
+            UUID userId,
+            UUID recordId,
+            ExtractedActionDraft action,
+            OffsetDateTime now
+    ) {
+        return new ExtractedAction(
+                UUID.randomUUID(),
+                userId,
+                recordId,
+                action.title(),
+                action.dueAt(),
+                action.reminderIntent(),
+                ActionStatus.OPEN,
+                now,
+                now
+        );
+    }
+
+    private void registerEmbeddingGeneration(UUID userId, UUID recordId) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    generateEmbedding(userId, recordId);
+                }
+            });
+            return;
+        }
+
+        generateEmbedding(userId, recordId);
+    }
+
+    private void generateEmbedding(UUID userId, UUID recordId) {
+        EmbeddingApplicationService embeddingApplicationService = embeddingApplicationServices.getIfAvailable();
+        if (embeddingApplicationService == null) {
+            return;
+        }
+
+        try {
+            embeddingApplicationService.generateForMemory(userId, recordId);
+        } catch (RuntimeException exception) {
+            embeddingFailureTransaction.executeWithoutResult(status ->
+                    memoryRepository.updateEmbeddingStatus(userId, recordId, EmbeddingStatus.RETRYABLE_FAILED)
+            );
+        }
+    }
+
+    public record IngestedMemory(
+            UUID id,
+            String title,
+            String summary,
+            MemoryType type,
+            List<MemoryTag> tags,
+            List<ExtractedAction> actions,
+            OffsetDateTime occurredAt,
+            EmbeddingStatus embeddingStatus
+    ) {
+    }
+}
