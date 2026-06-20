@@ -20,7 +20,7 @@ public class GlobalExceptionHandler {
                 fieldErrors.putIfAbsent(error.getField(), error.getDefaultMessage())
         );
 
-        return error(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_FAILED, "Validation failed", fieldErrors);
+        return error(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_FAILED, "Request validation failed", fieldErrors);
     }
 
     @ExceptionHandler(ApiException.class)

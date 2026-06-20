@@ -36,6 +36,7 @@ public class GlobalExceptionHandlerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.data").value(nullValue()))
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.message").value("Request validation failed"))
                 .andExpect(jsonPath("$.error.debugId").isNotEmpty())
                 .andExpect(jsonPath("$.error.fieldErrors.name").value("must not be blank"));
     }
