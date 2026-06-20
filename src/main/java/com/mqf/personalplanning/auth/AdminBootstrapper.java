@@ -17,6 +17,10 @@ import java.util.UUID;
 @ConditionalOnProperty(name = "spring.flyway.enabled", havingValue = "true", matchIfMissing = true)
 public class AdminBootstrapper {
 
+    static final String DEFAULT_PASSWORD_PLACEHOLDER = "change-me-in-env";
+    static final String MISSING_ADMIN_SECRET_MESSAGE =
+            "Admin password must be configured with ADMIN_PASSWORD or ADMIN_PASSWORD_HASH";
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final Clock clock;
@@ -46,6 +50,8 @@ public class AdminBootstrapper {
             return;
         }
 
+        validateAdminSecret(password, passwordHash);
+
         OffsetDateTime now = AppClock.now(clock);
         String storedPasswordHash = StringUtils.hasText(passwordHash)
                 ? passwordHash
@@ -60,5 +66,14 @@ public class AdminBootstrapper {
                 now,
                 now
         ));
+    }
+
+    static void validateAdminSecret(String password, String passwordHash) {
+        if (StringUtils.hasText(passwordHash)) {
+            return;
+        }
+        if (!StringUtils.hasText(password) || DEFAULT_PASSWORD_PLACEHOLDER.equals(password)) {
+            throw new IllegalStateException(MISSING_ADMIN_SECRET_MESSAGE);
+        }
     }
 }
