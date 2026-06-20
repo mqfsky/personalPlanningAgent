@@ -36,6 +36,8 @@ import java.util.UUID;
 public class MemoryIngestService {
 
     private static final int MAX_RAW_TEXT_LENGTH = 12_000;
+    private static final int MAX_SOURCE_LENGTH = 60;
+    private static final String DEFAULT_SOURCE = "manual";
 
     private final AiExtractionService aiExtractionService;
     private final MemoryRepository memoryRepository;
@@ -54,7 +56,7 @@ public class MemoryIngestService {
             MemoryTagRepository tagRepository,
             ExtractedActionRepository actionRepository,
             EmbeddingApplicationService embeddingApplicationService,
-            @Value("${app.ai.embedding.enabled:true}") boolean embeddingEnabled,
+            @Value("${app.ai.embedding.enabled:false}") boolean embeddingEnabled,
             @Value("${app.ai.extraction.max-tags:8}") int maxTags,
             @Value("${app.ai.extraction.max-actions:5}") int maxActions,
             Clock clock,
@@ -75,6 +77,8 @@ public class MemoryIngestService {
 
     @Transactional
     public IngestedMemory ingest(UUID userId, String rawText, String source) {
+        validateUserId(userId);
+        String normalizedSource = normalizeSource(source);
         validateRawText(rawText);
 
         OffsetDateTime now = AppClock.now(clock);
@@ -89,7 +93,7 @@ public class MemoryIngestService {
                 draft.summary(),
                 draft.type(),
                 draft.occurredAt(),
-                source,
+                normalizedSource,
                 embeddingStatus,
                 now,
                 now
@@ -99,7 +103,7 @@ public class MemoryIngestService {
         List<MemoryTag> tags = tagNormalizer.normalize(draft.tags()).stream()
                 .map(tag -> tagRepository.findOrCreate(userId, tag, now))
                 .toList();
-        tags.forEach(tag -> tagRepository.link(recordId, tag.id()));
+        tags.forEach(tag -> tagRepository.link(userId, recordId, tag.id()));
 
         List<ExtractedAction> actions = draft.actions().stream()
                 .map(action -> toAction(userId, recordId, action, now))
@@ -120,6 +124,30 @@ public class MemoryIngestService {
                 record.occurredAt(),
                 record.embeddingStatus()
         );
+    }
+
+    private void validateUserId(UUID userId) {
+        if (userId == null) {
+            throw new ApiException(
+                    ErrorCode.VALIDATION_FAILED,
+                    HttpStatus.BAD_REQUEST,
+                    "userId must not be null"
+            );
+        }
+    }
+
+    private String normalizeSource(String source) {
+        if (source == null || source.isBlank()) {
+            return DEFAULT_SOURCE;
+        }
+        if (source.length() > MAX_SOURCE_LENGTH) {
+            throw new ApiException(
+                    ErrorCode.VALIDATION_FAILED,
+                    HttpStatus.BAD_REQUEST,
+                    "source exceeds 60 characters"
+            );
+        }
+        return source;
     }
 
     private void validateRawText(String rawText) {

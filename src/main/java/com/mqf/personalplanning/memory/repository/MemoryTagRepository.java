@@ -45,12 +45,18 @@ public class MemoryTagRepository {
                 .single();
     }
 
-    public void link(UUID memoryRecordId, UUID tagId) {
+    public void link(UUID userId, UUID memoryRecordId, UUID tagId) {
         jdbcClient.sql("""
                         insert into memory_record_tags (memory_record_id, tag_id)
-                        values (:memoryRecordId, :tagId)
+                        select mr.id, mt.id
+                        from memory_records mr
+                        join memory_tags mt on mt.id = :tagId
+                        where mr.id = :memoryRecordId
+                          and mr.user_id = :userId
+                          and mt.user_id = :userId
                         on conflict do nothing
                         """)
+                .param("userId", userId)
                 .param("memoryRecordId", memoryRecordId)
                 .param("tagId", tagId)
                 .update();

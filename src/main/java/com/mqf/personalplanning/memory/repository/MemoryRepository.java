@@ -11,7 +11,6 @@ import org.springframework.stereotype.Repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -102,17 +101,10 @@ public class MemoryRepository {
                 MemoryType.fromWireValue(resultSet.getString("type")),
                 resultSet.getObject("occurred_at", OffsetDateTime.class),
                 resultSet.getString("source"),
-                embeddingStatusFromWireValue(resultSet.getString("embedding_status")),
+                EmbeddingStatus.fromWireValue(resultSet.getString("embedding_status")),
                 resultSet.getObject("created_at", OffsetDateTime.class),
                 resultSet.getObject("updated_at", OffsetDateTime.class)
         );
-    }
-
-    private EmbeddingStatus embeddingStatusFromWireValue(String value) {
-        return Arrays.stream(EmbeddingStatus.values())
-                .filter(status -> status.wireValue().equals(value))
-                .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Unknown embedding status: " + value));
     }
 
     public record MemoryDetail(MemoryRecord record, List<MemoryTag> tags, List<ExtractedAction> actions) {

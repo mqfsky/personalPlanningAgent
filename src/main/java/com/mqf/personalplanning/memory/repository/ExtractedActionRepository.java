@@ -8,7 +8,6 @@ import org.springframework.stereotype.Repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
-import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
@@ -67,16 +66,9 @@ public class ExtractedActionRepository {
                 resultSet.getString("title"),
                 resultSet.getObject("due_at", OffsetDateTime.class),
                 resultSet.getBoolean("reminder_intent"),
-                actionStatusFromWireValue(resultSet.getString("status")),
+                ActionStatus.fromWireValue(resultSet.getString("status")),
                 resultSet.getObject("created_at", OffsetDateTime.class),
                 resultSet.getObject("updated_at", OffsetDateTime.class)
         );
-    }
-
-    private ActionStatus actionStatusFromWireValue(String value) {
-        return Arrays.stream(ActionStatus.values())
-                .filter(status -> status.wireValue().equals(value))
-                .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Unknown action status: " + value));
     }
 }

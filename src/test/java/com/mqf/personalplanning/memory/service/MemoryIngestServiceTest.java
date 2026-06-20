@@ -4,24 +4,31 @@ import com.mqf.personalplanning.ai.AiExtractionService;
 import com.mqf.personalplanning.auth.AppUser;
 import com.mqf.personalplanning.auth.UserRepository;
 import com.mqf.personalplanning.auth.UserRole;
+import com.mqf.personalplanning.common.api.ApiException;
+import com.mqf.personalplanning.common.api.ErrorCode;
+import com.mqf.personalplanning.memory.domain.ActionStatus;
 import com.mqf.personalplanning.memory.domain.EmbeddingStatus;
 import com.mqf.personalplanning.memory.domain.ExtractedActionDraft;
 import com.mqf.personalplanning.memory.domain.MemoryExtractionDraft;
 import com.mqf.personalplanning.memory.domain.MemoryType;
+import com.mqf.personalplanning.memory.domain.NormalizedTag;
 import com.mqf.personalplanning.memory.model.MemoryRecord;
 import com.mqf.personalplanning.memory.model.MemoryTag;
 import com.mqf.personalplanning.memory.repository.ExtractedActionRepository;
 import com.mqf.personalplanning.memory.repository.MemoryRepository;
 import com.mqf.personalplanning.memory.repository.MemoryTagRepository;
 import com.mqf.personalplanning.support.PostgresIntegrationTest;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.UnsatisfiedDependencyException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -34,11 +41,31 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class MemoryIngestServiceTest {
+
+    @Test
+    void defaultApplicationConfigurationProvidesDisabledEmbeddingService() {
+        new ApplicationContextRunner()
+                .withInitializer(new ConfigDataApplicationContextInitializer())
+                .withBean(AiExtractionService.class, () -> rawText -> extractionDraft())
+                .withBean(MemoryRepository.class, () -> new MemoryRepository(null, null, null))
+                .withBean(MemoryTagRepository.class, () -> new MemoryTagRepository(null))
+                .withBean(ExtractedActionRepository.class, () -> new ExtractedActionRepository(null))
+                .withBean(Clock.class, () -> Clock.fixed(Instant.parse("2026-06-20T05:00:00Z"), ZoneOffset.UTC))
+                .withBean(PlatformTransactionManager.class, MemoryIngestServiceTest::transactionManager)
+                .withUserConfiguration(MemoryIngestService.class, NoopEmbeddingApplicationService.class)
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean(EmbeddingApplicationService.class))
+                            .isInstanceOf(NoopEmbeddingApplicationService.class);
+                });
+    }
 
     @Test
     void enabledEmbeddingRequiresApplicationServiceBean() {
@@ -59,6 +86,72 @@ class MemoryIngestServiceTest {
                 });
     }
 
+    @Test
+    void rejectsMissingUserIdBeforeAiExtraction() {
+        AtomicInteger extractionCalls = new AtomicInteger();
+        MemoryIngestService ingestService = new MemoryIngestService(
+                rawText -> {
+                    extractionCalls.incrementAndGet();
+                    return extractionDraft();
+                },
+                new MemoryRepository(null, null, null),
+                new MemoryTagRepository(null),
+                new ExtractedActionRepository(null),
+                (userId, memoryRecordId) -> {
+                },
+                false,
+                8,
+                5,
+                Clock.fixed(Instant.parse("2026-06-20T05:00:00Z"), ZoneOffset.UTC),
+                transactionManager()
+        );
+
+        assertThatThrownBy(() -> ingestService.ingest(null, "Read a RAG paper", "manual"))
+                .isInstanceOfSatisfying(ApiException.class, exception -> {
+                    assertThat(exception.errorCode()).isEqualTo(ErrorCode.VALIDATION_FAILED);
+                    assertThat(exception.status()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(exception.getMessage()).contains("userId");
+                });
+        assertThat(extractionCalls).hasValue(0);
+    }
+
+    @Test
+    void rejectsTooLongSourceBeforeAiExtraction() {
+        AtomicInteger extractionCalls = new AtomicInteger();
+        MemoryIngestService ingestService = new MemoryIngestService(
+                rawText -> {
+                    extractionCalls.incrementAndGet();
+                    return extractionDraft();
+                },
+                new MemoryRepository(null, null, null),
+                new MemoryTagRepository(null),
+                new ExtractedActionRepository(null),
+                (userId, memoryRecordId) -> {
+                },
+                false,
+                8,
+                5,
+                Clock.fixed(Instant.parse("2026-06-20T05:00:00Z"), ZoneOffset.UTC),
+                transactionManager()
+        );
+
+        assertThatThrownBy(() -> ingestService.ingest(UUID.randomUUID(), "Read a RAG paper", "x".repeat(61)))
+                .isInstanceOfSatisfying(ApiException.class, exception -> {
+                    assertThat(exception.errorCode()).isEqualTo(ErrorCode.VALIDATION_FAILED);
+                    assertThat(exception.status()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(exception.getMessage()).contains("source");
+                });
+        assertThat(extractionCalls).hasValue(0);
+    }
+
+    @Test
+    void statusEnumsParseWireValues() {
+        assertThat(EmbeddingStatus.fromWireValue("retryable_failed"))
+                .isEqualTo(EmbeddingStatus.RETRYABLE_FAILED);
+        assertThat(ActionStatus.fromWireValue("dismissed"))
+                .isEqualTo(ActionStatus.DISMISSED);
+    }
+
     @Nested
     @Import(MemoryIngestExtractionTestConfig.class)
     @TestPropertySource(properties = "app.ai.embedding.enabled=false")
@@ -75,11 +168,17 @@ class MemoryIngestServiceTest {
         @Autowired
         ExtractedActionRepository actionRepository;
 
+        AppUser userA;
+        AppUser userB;
+
+        @BeforeEach
+        void setUp() {
+            userA = insertUser(userRepository, "alice");
+            userB = insertUser(userRepository, "bob");
+        }
+
         @Test
         void ingestsMemoryWithTagsActionsDisabledEmbeddingAndUserIsolation() {
-            AppUser userA = insertUser(userRepository, "alice");
-            AppUser userB = insertUser(userRepository, "bob");
-
             UUID recordId = ingestService.ingest(userA.id(), "Read a RAG paper", "manual").id();
 
             MemoryRepository.MemoryDetail detail = memoryRepository.findDetail(userA.id(), recordId).orElseThrow();
@@ -94,6 +193,40 @@ class MemoryIngestServiceTest {
             assertThat(memoryRepository.findDetail(userB.id(), recordId)).isEmpty();
             assertThat(tagRepository.findByMemoryId(userB.id(), recordId)).isEmpty();
             assertThat(actionRepository.findByMemoryId(userA.id(), recordId)).hasSize(1);
+        }
+
+        @Test
+        void defaultsBlankSourceToManual() {
+            UUID recordId = ingestService.ingest(userA.id(), "Read a RAG paper", "  ").id();
+
+            MemoryRecord record = memoryRepository.findDetail(userA.id(), recordId).orElseThrow().record();
+
+            assertThat(record.source()).isEqualTo("manual");
+        }
+
+        @Test
+        void defaultsNullSourceToManual() {
+            UUID recordId = ingestService.ingest(userA.id(), "Read a RAG paper", null).id();
+
+            MemoryRecord record = memoryRepository.findDetail(userA.id(), recordId).orElseThrow().record();
+
+            assertThat(record.source()).isEqualTo("manual");
+        }
+
+        @Test
+        void tagLinkRequiresRecordAndTagOwnedByUser() {
+            UUID recordId = ingestService.ingest(userA.id(), "Read a RAG paper", "manual").id();
+            MemoryTag userBTag = tagRepository.findOrCreate(
+                    userB.id(),
+                    new NormalizedTag("RAG", "rag"),
+                    OffsetDateTime.parse("2026-06-20T13:00:00+08:00")
+            );
+
+            tagRepository.link(userA.id(), recordId, userBTag.id());
+
+            assertThat(tagRepository.findByMemoryId(userA.id(), recordId))
+                    .extracting(MemoryTag::id)
+                    .doesNotContain(userBTag.id());
         }
     }
 
@@ -121,6 +254,30 @@ class MemoryIngestServiceTest {
             assertThat(record.embeddingStatus()).isEqualTo(EmbeddingStatus.PENDING);
             assertThat(embeddingApplicationService.userId()).isEqualTo(user.id());
             assertThat(embeddingApplicationService.memoryRecordId()).isEqualTo(recordId);
+        }
+    }
+
+    @Nested
+    @Import({MemoryIngestExtractionTestConfig.class, ThrowingEmbeddingTestConfig.class})
+    @TestPropertySource(properties = "app.ai.embedding.enabled=true")
+    class FailingEmbedding extends PostgresIntegrationTest {
+
+        @Autowired
+        UserRepository userRepository;
+        @Autowired
+        MemoryIngestService ingestService;
+        @Autowired
+        MemoryRepository memoryRepository;
+
+        @Test
+        void embeddingFailureLeavesMemoryAndMarksRetryableFailure() {
+            AppUser user = insertUser(userRepository, "dave");
+
+            UUID recordId = ingestService.ingest(user.id(), "Read a RAG paper", "manual").id();
+
+            MemoryRecord record = memoryRepository.findDetail(user.id(), recordId).orElseThrow().record();
+            assertThat(record.rawText()).isEqualTo("Read a RAG paper");
+            assertThat(record.embeddingStatus()).isEqualTo(EmbeddingStatus.RETRYABLE_FAILED);
         }
     }
 
@@ -211,5 +368,16 @@ class CapturingEmbeddingApplicationService implements EmbeddingApplicationServic
 
     UUID memoryRecordId() {
         return memoryRecordId.get();
+    }
+}
+
+@TestConfiguration
+class ThrowingEmbeddingTestConfig {
+
+    @Bean
+    EmbeddingApplicationService embeddingApplicationService() {
+        return (userId, memoryRecordId) -> {
+            throw new IllegalStateException("embedding backend unavailable");
+        };
     }
 }
