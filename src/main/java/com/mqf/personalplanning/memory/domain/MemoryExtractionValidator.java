@@ -10,6 +10,7 @@ import java.util.List;
 public class MemoryExtractionValidator {
 
     private static final int MAX_TITLE_LENGTH = 180;
+    private static final int MAX_TAG_LENGTH = 80;
 
     private final TagNormalizer normalizer;
     private final int maxActions;
@@ -33,9 +34,9 @@ public class MemoryExtractionValidator {
         }
 
         MemoryType type = draft.type() == null ? MemoryType.OTHER : draft.type();
-        List<String> normalizedTagNames = normalizer.normalize(draft.tags()).stream()
-                .map(NormalizedTag::name)
-                .toList();
+        List<NormalizedTag> normalizedTags = normalizer.normalize(draft.tags());
+        validateTags(normalizedTags);
+        List<String> normalizedTagNames = normalizedTags.stream().map(NormalizedTag::name).toList();
         List<ExtractedActionDraft> actions = filterAndValidateActions(draft.actions());
 
         return new MemoryExtractionDraft(
@@ -46,6 +47,14 @@ public class MemoryExtractionValidator {
                 normalizedTagNames,
                 actions
         );
+    }
+
+    private void validateTags(List<NormalizedTag> tags) {
+        for (NormalizedTag tag : tags) {
+            if (tag.name().length() > MAX_TAG_LENGTH || tag.normalizedName().length() > MAX_TAG_LENGTH) {
+                throw invalid("tags must be at most " + MAX_TAG_LENGTH + " characters");
+            }
+        }
     }
 
     private List<ExtractedActionDraft> filterAndValidateActions(List<ExtractedActionDraft> rawActions) {
