@@ -12,19 +12,19 @@ import java.util.UUID;
 public class McpServerRepository {
 
     private final JdbcClient jdbcClient;
-    private final boolean schemaBootstrapEnabled;
+    private final boolean seedEnabled;
 
     public McpServerRepository(
             JdbcClient jdbcClient,
-            @Value("${spring.flyway.enabled:true}") boolean schemaBootstrapEnabled
+            @Value("${app.mcp.seed.enabled:true}") boolean seedEnabled
     ) {
         this.jdbcClient = jdbcClient;
-        this.schemaBootstrapEnabled = schemaBootstrapEnabled;
+        this.seedEnabled = seedEnabled;
     }
 
     @PostConstruct
     void ensureMockLocalServer() {
-        if (!schemaBootstrapEnabled) {
+        if (!seedEnabled) {
             return;
         }
 
