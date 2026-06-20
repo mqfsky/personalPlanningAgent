@@ -10,6 +10,8 @@ import java.util.UUID;
 @Repository
 public class SkillInvocationRepository {
 
+    private static final int MAX_SKILL_NAME_LENGTH = 120;
+
     private final JdbcClient jdbcClient;
 
     public SkillInvocationRepository(JdbcClient jdbcClient) {
@@ -37,12 +39,19 @@ public class SkillInvocationRepository {
                         """)
                 .param("id", UUID.randomUUID())
                 .param("userId", userId)
-                .param("skillName", skillName)
+                .param("skillName", safeSkillName(skillName))
                 .param("inputJson", input.toString())
                 .param("outputJson", output == null ? null : output.toString())
                 .param("success", success)
                 .param("errorCode", errorCode == null ? null : errorCode.name())
                 .param("errorMessage", errorMessage)
                 .update();
+    }
+
+    private String safeSkillName(String skillName) {
+        if (skillName.length() <= MAX_SKILL_NAME_LENGTH) {
+            return skillName;
+        }
+        return skillName.substring(0, MAX_SKILL_NAME_LENGTH);
     }
 }

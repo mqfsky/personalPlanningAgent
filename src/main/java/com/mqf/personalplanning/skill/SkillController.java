@@ -6,6 +6,8 @@ import com.mqf.personalplanning.auth.UserPrincipal;
 import com.mqf.personalplanning.common.api.ApiException;
 import com.mqf.personalplanning.common.api.ApiResponse;
 import com.mqf.personalplanning.common.api.ErrorCode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,6 +23,8 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/skills")
 public class SkillController {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(SkillController.class);
 
     private final SkillRegistry skillRegistry;
     private final SkillInvocationRepository invocationRepository;
@@ -44,13 +48,12 @@ public class SkillController {
         JsonNode invocationInput = input == null ? NullNode.getInstance() : input;
         UUID userId = userId(authentication);
 
+        JsonNode output;
         try {
             Skill skill = skillRegistry.get(name);
-            JsonNode output = skill.invoke(invocationInput);
-            invocationRepository.log(userId, name, invocationInput, output, true, null, null);
-            return ApiResponse.ok(new SkillInvocationResult(name, output));
+            output = skill.invoke(invocationInput);
         } catch (ApiException exception) {
-            invocationRepository.log(
+            logInvocation(
                     userId,
                     name,
                     invocationInput,
@@ -61,7 +64,7 @@ public class SkillController {
             );
             throw exception;
         } catch (RuntimeException exception) {
-            invocationRepository.log(
+            logInvocation(
                     userId,
                     name,
                     invocationInput,
@@ -75,6 +78,25 @@ public class SkillController {
                     HttpStatus.INTERNAL_SERVER_ERROR,
                     "Skill invocation failed"
             );
+        }
+
+        logInvocation(userId, name, invocationInput, output, true, null, null);
+        return ApiResponse.ok(new SkillInvocationResult(name, output));
+    }
+
+    private void logInvocation(
+            UUID userId,
+            String name,
+            JsonNode input,
+            JsonNode output,
+            boolean success,
+            ErrorCode errorCode,
+            String errorMessage
+    ) {
+        try {
+            invocationRepository.log(userId, name, input, output, success, errorCode, errorMessage);
+        } catch (RuntimeException exception) {
+            LOGGER.warn("Skill invocation audit log failed skillName={} success={}", name, success, exception);
         }
     }
 
