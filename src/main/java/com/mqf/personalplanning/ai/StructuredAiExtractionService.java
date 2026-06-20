@@ -1,7 +1,11 @@
 package com.mqf.personalplanning.ai;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
+import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import com.mqf.personalplanning.ai.dto.AiActionJson;
 import com.mqf.personalplanning.ai.dto.AiExtractionJson;
 import com.mqf.personalplanning.common.api.ApiException;
@@ -26,7 +30,7 @@ import java.util.Objects;
 public class StructuredAiExtractionService implements AiExtractionService {
 
     private final ChatCompletionPort chatCompletionPort;
-    private final ObjectMapper objectMapper;
+    private final ObjectReader extractionReader;
     private final PromptLoader promptLoader;
     private final MemoryExtractionValidator validator;
     private final Clock clock;
@@ -57,7 +61,7 @@ public class StructuredAiExtractionService implements AiExtractionService {
             Clock clock
     ) {
         this.chatCompletionPort = Objects.requireNonNull(chatCompletionPort, "chatCompletionPort");
-        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
+        this.extractionReader = strictExtractionReader(objectMapper);
         this.promptLoader = Objects.requireNonNull(promptLoader, "promptLoader");
         this.validator = Objects.requireNonNull(validator, "validator");
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -65,9 +69,26 @@ public class StructuredAiExtractionService implements AiExtractionService {
 
     @Override
     public MemoryExtractionDraft extract(String rawText) {
+        if (rawText == null || rawText.isBlank()) {
+            throw new ApiException(
+                    ErrorCode.VALIDATION_FAILED,
+                    HttpStatus.BAD_REQUEST,
+                    "text must not be blank"
+            );
+        }
         String modelOutput = complete(buildUserPrompt(rawText));
         AiExtractionJson extractionJson = parseModelOutput(modelOutput);
         return validator.validate(toDraft(extractionJson));
+    }
+
+    private ObjectReader strictExtractionReader(ObjectMapper objectMapper) {
+        ObjectMapper aiObjectMapper = Objects.requireNonNull(objectMapper, "objectMapper")
+                .copy()
+                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
+                .configure(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, true)
+                .configure(DeserializationFeature.ACCEPT_EMPTY_ARRAY_AS_NULL_OBJECT, false)
+                .configure(DeserializationFeature.ACCEPT_EMPTY_STRING_AS_NULL_OBJECT, false);
+        return aiObjectMapper.readerFor(AiExtractionJson.class);
     }
 
     private String complete(String userPrompt) {
@@ -96,7 +117,7 @@ public class StructuredAiExtractionService implements AiExtractionService {
             throw parseFailed();
         }
         try {
-            AiExtractionJson extractionJson = objectMapper.readValue(modelOutput, AiExtractionJson.class);
+            AiExtractionJson extractionJson = extractionReader.readValue(modelOutput);
             if (extractionJson == null) {
                 throw new ApiException(
                         ErrorCode.INVALID_AI_OUTPUT,
@@ -105,6 +126,10 @@ public class StructuredAiExtractionService implements AiExtractionService {
                 );
             }
             return extractionJson;
+        } catch (UnrecognizedPropertyException exception) {
+            throw invalidOutput("AI output contains unknown field: " + exception.getPropertyName());
+        } catch (JsonMappingException exception) {
+            throw invalidOutput("Invalid AI output schema");
         } catch (JsonProcessingException exception) {
             throw parseFailed();
         }
@@ -127,12 +152,19 @@ public class StructuredAiExtractionService implements AiExtractionService {
         }
         return actionJsons.stream()
                 .filter(Objects::nonNull)
-                .map(actionJson -> new ExtractedActionDraft(
-                        actionJson.title(),
-                        parseOptionalDateTime(actionJson.dueAt(), "actions.due_at"),
-                        actionJson.reminderIntent()
-                ))
+                .map(this::toAction)
                 .toList();
+    }
+
+    private ExtractedActionDraft toAction(AiActionJson actionJson) {
+        if (actionJson.reminderIntent() == null) {
+            throw invalidOutput("actions.reminder_intent is required");
+        }
+        return new ExtractedActionDraft(
+                actionJson.title(),
+                parseOptionalDateTime(actionJson.dueAt(), "actions.due_at"),
+                actionJson.reminderIntent()
+        );
     }
 
     private OffsetDateTime parseRequiredDateTime(String value, String fieldName) {
@@ -153,7 +185,7 @@ public class StructuredAiExtractionService implements AiExtractionService {
         try {
             return OffsetDateTime.parse(value);
         } catch (DateTimeParseException exception) {
-            throw invalidOutput("Invalid " + fieldName + ": " + value);
+            throw invalidOutput("Invalid " + fieldName + "; expected ISO-8601 offset date-time");
         }
     }
 

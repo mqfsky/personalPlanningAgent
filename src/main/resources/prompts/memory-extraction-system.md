@@ -12,7 +12,7 @@ Schema:
   "actions": [
     {
       "title": "short action title",
-      "due_at": "ISO-8601 offset date-time or null",
+      "due_at": null,
       "reminder_intent": true
     }
   ]
@@ -23,4 +23,5 @@ Rules:
 - Use the user's timezone context when relative dates appear.
 - Use an empty tags array when no useful tag exists.
 - Use an empty actions array when no lightweight action exists.
+- For due_at, return either an ISO-8601 offset date-time string or the JSON literal null.
 - Keep actions as extracted intent only; do not invent calendar events.
