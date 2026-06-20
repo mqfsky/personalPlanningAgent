@@ -17,9 +17,14 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.time.OffsetDateTime;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
@@ -51,6 +56,38 @@ public class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void returnsValidationErrorEnvelopeForTypeConversionFailures() throws Exception {
+        mockMvc.perform(get("/uuid/not-a-uuid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data").value(nullValue()))
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.message").value("Invalid request value"))
+                .andExpect(jsonPath("$.error.debugId").isNotEmpty())
+                .andExpect(jsonPath("$.error.fieldErrors").isEmpty());
+
+        mockMvc.perform(get("/date?from=not-a-date"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data").value(nullValue()))
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.message").value("Invalid request value"))
+                .andExpect(jsonPath("$.error.debugId").isNotEmpty())
+                .andExpect(jsonPath("$.error.fieldErrors").isEmpty());
+    }
+
+    @Test
+    void returnsValidationErrorEnvelopeForMalformedJson() throws Exception {
+        mockMvc.perform(post("/test")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data").value(nullValue()))
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.message").value("Malformed request body"))
+                .andExpect(jsonPath("$.error.debugId").isNotEmpty())
+                .andExpect(jsonPath("$.error.fieldErrors").isEmpty());
+    }
+
+    @Test
     void logsInternalErrorWithResponseDebugId(CapturedOutput output) throws Exception {
         MvcResult result = mockMvc.perform(get("/boom"))
                 .andExpect(status().isInternalServerError())
@@ -73,6 +110,16 @@ public class GlobalExceptionHandlerTest {
         @PostMapping("/test")
         public ApiResponse<String> test(@Valid @RequestBody TestRequest request) {
             return ApiResponse.ok(request.name());
+        }
+
+        @GetMapping("/uuid/{id}")
+        public ApiResponse<String> uuid(@PathVariable UUID id) {
+            return ApiResponse.ok(id.toString());
+        }
+
+        @GetMapping("/date")
+        public ApiResponse<String> date(@RequestParam OffsetDateTime from) {
+            return ApiResponse.ok(from.toString());
         }
 
         @GetMapping("/boom")

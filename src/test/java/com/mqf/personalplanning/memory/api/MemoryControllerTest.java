@@ -91,21 +91,33 @@ class MemoryControllerTest extends PostgresIntegrationTest {
                         .content("{\"text\":\"Done undated action\",\"source\":\"manual\"}"))
                 .andExpect(status().isOk());
 
+        mockMvc.perform(post("/api/memories/ingest")
+                        .with(user("admin").roles("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\":\"Dated action\",\"source\":\"manual\"}"))
+                .andExpect(status().isOk());
+
         jdbcClient.sql("""
                         update extracted_actions
                         set created_at = case title
                                 when 'Older open undated action' then '2026-06-20T08:00:00+08:00'::timestamptz
                                 when 'Newer done undated action' then '2026-06-20T09:00:00+08:00'::timestamptz
+                                when 'Middle dated action' then '2026-06-20T07:00:00+08:00'::timestamptz
                             end,
                             updated_at = case title
                                 when 'Older open undated action' then '2026-06-20T08:00:00+08:00'::timestamptz
                                 when 'Newer done undated action' then '2026-06-20T09:00:00+08:00'::timestamptz
+                                when 'Middle dated action' then '2026-06-20T07:00:00+08:00'::timestamptz
                             end,
                             status = case title
                                 when 'Newer done undated action' then 'done'
                                 else status
                             end
-                        where title in ('Older open undated action', 'Newer done undated action')
+                        where title in (
+                            'Older open undated action',
+                            'Newer done undated action',
+                            'Middle dated action'
+                        )
                         """)
                 .update();
 
@@ -116,10 +128,70 @@ class MemoryControllerTest extends PostgresIntegrationTest {
                 .getResponse()
                 .getContentAsString();
 
-        List<String> undatedTitles = JsonPath.read(response, "$.data.items[?(@.dueAt == null)].title");
+        List<String> titles = JsonPath.read(response, "$.data.items[*].title");
+        List<String> relevantTitles = titles.stream()
+                .filter(title -> title.equals("Older open undated action")
+                        || title.equals("Middle dated action")
+                        || title.equals("Newer done undated action"))
+                .toList();
 
-        assertThat(undatedTitles)
-                .containsSubsequence("Older open undated action", "Newer done undated action");
+        assertThat(relevantTitles)
+                .containsExactly(
+                        "Older open undated action",
+                        "Middle dated action",
+                        "Newer done undated action"
+                );
+    }
+
+    @Test
+    void invalidMemoryTypeParametersReturnValidationErrors() throws Exception {
+        mockMvc.perform(get("/api/memories?type=not-a-type")
+                        .with(user("admin").roles("ADMIN")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.message").value("Invalid memory type"));
+
+        String response = mockMvc.perform(post("/api/memories/ingest")
+                        .with(user("admin").roles("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\":\"Read a RAG paper\",\"source\":\"manual\"}"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        String id = JsonPath.read(response, "$.data.id");
+
+        mockMvc.perform(patch("/api/memories/" + id)
+                        .with(user("admin").roles("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"not-a-type\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.message").value("Invalid memory type"));
+    }
+
+    @Test
+    void patchRejectsOversizedTagsBeforeDatabaseInsert() throws Exception {
+        String response = mockMvc.perform(post("/api/memories/ingest")
+                        .with(user("admin").roles("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\":\"Read a RAG paper\",\"source\":\"manual\"}"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        String id = JsonPath.read(response, "$.data.id");
+        String oversizedTag = "a".repeat(81);
+
+        mockMvc.perform(patch("/api/memories/" + id)
+                        .with(user("admin").roles("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tags\":[\"" + oversizedTag + "\"]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.message").value("Invalid tag"));
     }
 
     @TestConfiguration
@@ -132,6 +204,20 @@ class MemoryControllerTest extends PostgresIntegrationTest {
                 }
                 if ("Done undated action".equals(rawText)) {
                     return actionDraft("Newer done undated action");
+                }
+                if ("Dated action".equals(rawText)) {
+                    return new MemoryExtractionDraft(
+                            "Middle dated action",
+                            "Middle dated action",
+                            MemoryType.TASK,
+                            OffsetDateTime.parse("2026-06-20T13:00:00+08:00"),
+                            List.of("actions"),
+                            List.of(new ExtractedActionDraft(
+                                    "Middle dated action",
+                                    OffsetDateTime.parse("2026-06-21T10:00:00+08:00"),
+                                    false
+                            ))
+                    );
                 }
                 return new MemoryExtractionDraft(
                         "Review RAG paper",

@@ -69,9 +69,15 @@ public class ExtractedActionRepository {
                           and (cast(:dueTo as timestamptz) is null or due_at <= cast(:dueTo as timestamptz))
                           and (cast(:memoryId as uuid) is null or memory_record_id = cast(:memoryId as uuid))
                         order by
-                          case when due_at is null then 1 else 0 end,
+                          case
+                              when cast(:status as text) is null and due_at is null and status = 'open' then 0
+                              when due_at is not null then 1
+                              else 2
+                          end,
+                          case
+                              when cast(:status as text) is null and due_at is null and status = 'open' then created_at
+                          end desc,
                           due_at asc,
-                          case when due_at is null and status = 'open' then 0 else 1 end,
                           created_at desc,
                           id
                         limit :limit

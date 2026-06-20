@@ -38,6 +38,7 @@ public class MemoryController {
 
     private static final int DEFAULT_LIMIT = 50;
     private static final int MAX_LIMIT = 100;
+    private static final int MAX_TAG_LENGTH = 80;
     private static final String DEFAULT_SOURCE = "manual";
 
     private final MemoryIngestService ingestService;
@@ -83,7 +84,7 @@ public class MemoryController {
         MemoryRepository.MemorySearchCriteria criteria = new MemoryRepository.MemorySearchCriteria(
                 from,
                 to,
-                type == null || type.isBlank() ? null : MemoryType.fromWireValue(type),
+                parseMemoryType(type),
                 normalizedTagName(tag),
                 blankToNull(keyword),
                 normalizeLimit(limit)
@@ -113,7 +114,7 @@ public class MemoryController {
         CurrentUser user = currentUser(authentication);
         MemoryRepository.MemoryPatch patch = new MemoryRepository.MemoryPatch(
                 request.title(),
-                request.type() == null ? null : MemoryType.fromWireValue(request.type()),
+                parseMemoryType(request.type()),
                 request.summary(),
                 request.occurredAt(),
                 normalizeTags(request.tags()),
@@ -147,7 +148,9 @@ public class MemoryController {
         if (tags == null) {
             return null;
         }
-        return tagNormalizer.normalize(tags);
+        List<NormalizedTag> normalizedTags = tagNormalizer.normalize(tags);
+        validateTags(normalizedTags);
+        return normalizedTags;
     }
 
     private String normalizedTagName(String tag) {
@@ -158,6 +161,25 @@ public class MemoryController {
                 .findFirst()
                 .map(NormalizedTag::normalizedName)
                 .orElse(null);
+    }
+
+    private MemoryType parseMemoryType(String type) {
+        if (type == null || type.isBlank()) {
+            return null;
+        }
+        try {
+            return MemoryType.fromWireValue(type);
+        } catch (ApiException exception) {
+            throw new ApiException(ErrorCode.VALIDATION_FAILED, HttpStatus.BAD_REQUEST, "Invalid memory type");
+        }
+    }
+
+    private void validateTags(List<NormalizedTag> tags) {
+        for (NormalizedTag tag : tags) {
+            if (tag.name().length() > MAX_TAG_LENGTH || tag.normalizedName().length() > MAX_TAG_LENGTH) {
+                throw new ApiException(ErrorCode.VALIDATION_FAILED, HttpStatus.BAD_REQUEST, "Invalid tag");
+            }
+        }
     }
 
     private String normalizeSource(String source) {
