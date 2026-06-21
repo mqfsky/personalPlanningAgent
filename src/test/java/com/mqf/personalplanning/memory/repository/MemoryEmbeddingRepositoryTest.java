@@ -15,8 +15,42 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.offset;
 
 class MemoryEmbeddingRepositoryTest extends PostgresIntegrationTest {
+
+    @Test
+    void semanticSearchReturnsNearestCompletedEmbeddingsForCurrentUserOnly(
+            @Autowired UserRepository userRepository,
+            @Autowired MemoryRepository memoryRepository,
+            @Autowired MemoryEmbeddingRepository embeddingRepository
+    ) {
+        OffsetDateTime now = OffsetDateTime.parse("2026-06-20T13:00:00+08:00");
+        AppUser owner = user("semantic-owner", now);
+        AppUser otherUser = user("semantic-other", now);
+        userRepository.insert(owner);
+        userRepository.insert(otherUser);
+
+        UUID exactId = insertMemory(memoryRepository, owner.id(), "Exact RAG match", EmbeddingStatus.COMPLETED, now);
+        UUID relatedId = insertMemory(memoryRepository, owner.id(), "Related RAG note", EmbeddingStatus.COMPLETED, now.plusMinutes(1));
+        UUID missingEmbeddingId = insertMemory(memoryRepository, owner.id(), "No vector", EmbeddingStatus.COMPLETED, now.plusMinutes(2));
+        UUID pendingId = insertMemory(memoryRepository, owner.id(), "Pending vector", EmbeddingStatus.PENDING, now.plusMinutes(3));
+        UUID otherUserId = insertMemory(memoryRepository, otherUser.id(), "Other user exact match", EmbeddingStatus.COMPLETED, now);
+
+        embeddingRepository.insert(owner.id(), exactId, vector(1.0f, 0.0f), "model-a", now);
+        embeddingRepository.insert(owner.id(), relatedId, vector(0.9f, 0.1f), "model-a", now);
+        embeddingRepository.insert(owner.id(), pendingId, vector(1.0f, 0.0f), "model-a", now);
+        embeddingRepository.insert(otherUser.id(), otherUserId, vector(1.0f, 0.0f), "model-a", now);
+
+        var results = embeddingRepository.semanticSearch(owner.id(), vector(1.0f, 0.0f), 10);
+
+        assertThat(results).extracting(MemoryEmbeddingRepository.SemanticSearchResult::memoryRecordId)
+                .containsExactly(exactId, relatedId);
+        assertThat(results).extracting(MemoryEmbeddingRepository.SemanticSearchResult::memoryRecordId)
+                .doesNotContain(missingEmbeddingId, pendingId, otherUserId);
+        assertThat(results.getFirst().distance()).isCloseTo(0.0, offset(0.000001));
+        assertThat(results.getFirst().similarity()).isCloseTo(1.0, offset(0.000001));
+    }
 
     @Test
     void upsertWithWrongOwnerDoesNotOverwriteExistingEmbedding(
@@ -79,9 +113,38 @@ class MemoryEmbeddingRepositoryTest extends PostgresIntegrationTest {
         );
     }
 
+    private static UUID insertMemory(
+            MemoryRepository memoryRepository,
+            UUID userId,
+            String title,
+            EmbeddingStatus embeddingStatus,
+            OffsetDateTime occurredAt
+    ) {
+        UUID recordId = UUID.randomUUID();
+        memoryRepository.insert(new MemoryRecord(
+                recordId,
+                userId,
+                title,
+                title,
+                "summary for " + title,
+                MemoryType.OTHER,
+                occurredAt,
+                "manual",
+                embeddingStatus,
+                occurredAt,
+                occurredAt
+        ));
+        return recordId;
+    }
+
     private static float[] vector(float value) {
+        return vector(value, 0.0f);
+    }
+
+    private static float[] vector(float first, float second) {
         float[] vector = new float[1536];
-        vector[0] = value;
+        vector[0] = first;
+        vector[1] = second;
         return vector;
     }
 

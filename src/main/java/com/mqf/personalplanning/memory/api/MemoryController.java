@@ -10,11 +10,13 @@ import com.mqf.personalplanning.common.api.ErrorCode;
 import com.mqf.personalplanning.memory.api.dto.IngestMemoryRequest;
 import com.mqf.personalplanning.memory.api.dto.MemoryResponse;
 import com.mqf.personalplanning.memory.api.dto.PatchMemoryRequest;
+import com.mqf.personalplanning.memory.api.dto.SemanticMemoryResponse;
 import com.mqf.personalplanning.memory.domain.MemoryType;
 import com.mqf.personalplanning.memory.domain.NormalizedTag;
 import com.mqf.personalplanning.memory.domain.TagNormalizer;
 import com.mqf.personalplanning.memory.repository.MemoryRepository;
 import com.mqf.personalplanning.memory.service.MemoryIngestService;
+import com.mqf.personalplanning.memory.service.MemorySemanticSearchService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -42,17 +44,20 @@ public class MemoryController {
     private static final String DEFAULT_SOURCE = "manual";
 
     private final MemoryIngestService ingestService;
+    private final MemorySemanticSearchService semanticSearchService;
     private final MemoryRepository memoryRepository;
     private final UserRepository userRepository;
     private final TagNormalizer tagNormalizer;
 
     public MemoryController(
             MemoryIngestService ingestService,
+            MemorySemanticSearchService semanticSearchService,
             MemoryRepository memoryRepository,
             UserRepository userRepository,
             @Value("${app.ai.extraction.max-tags:8}") int maxTags
     ) {
         this.ingestService = ingestService;
+        this.semanticSearchService = semanticSearchService;
         this.memoryRepository = memoryRepository;
         this.userRepository = userRepository;
         this.tagNormalizer = new TagNormalizer(maxTags);
@@ -92,6 +97,20 @@ public class MemoryController {
 
         List<MemoryResponse> items = memoryRepository.search(user.id(), criteria).stream()
                 .map(MemoryResponse::from)
+                .toList();
+
+        return ApiResponse.ok(new ItemsResponse<>(items));
+    }
+
+    @GetMapping("/semantic-search")
+    public ApiResponse<ItemsResponse<SemanticMemoryResponse>> semanticSearch(
+            Authentication authentication,
+            @RequestParam String query,
+            @RequestParam(required = false) Integer limit
+    ) {
+        CurrentUser user = currentUser(authentication);
+        List<SemanticMemoryResponse> items = semanticSearchService.search(user.id(), query, limit).stream()
+                .map(SemanticMemoryResponse::from)
                 .toList();
 
         return ApiResponse.ok(new ItemsResponse<>(items));
