@@ -40,7 +40,7 @@ public class PgvectorEmbeddingApplicationService implements EmbeddingApplication
             MemoryEmbeddingRepository memoryEmbeddingRepository,
             EmbeddingPort embeddingPort,
             @Value("${app.ai.embedding.dimensions}") int dimensions,
-            @Value("${spring.ai.openai.embedding.options.model:text-embedding-3-small}") String model,
+            @Value("${app.ai.embedding.model:${spring.ai.openai.embedding.options.model:text-embedding-3-small}}") String model,
             Clock clock
     ) {
         this.memoryRepository = memoryRepository;

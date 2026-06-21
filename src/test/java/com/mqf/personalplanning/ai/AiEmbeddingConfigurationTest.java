@@ -1,8 +1,10 @@
 package com.mqf.personalplanning.ai;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.http.HttpMessageConvertersAutoConfiguration;
 import org.springframework.ai.model.openai.autoconfigure.OpenAiEmbeddingAutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.autoconfigure.web.client.RestClientAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import java.io.BufferedReader;
@@ -31,6 +33,27 @@ class AiEmbeddingConfigurationTest {
             assertThat(context).hasSingleBean(EmbeddingPort.class);
             assertThat(context).hasSingleBean(SpringAiEmbeddingPort.class);
         });
+    }
+
+    @Test
+    void siliconFlowProviderCreatesSiliconFlowEmbeddingPortWithoutOpenAiEmbeddingModel() {
+        new ApplicationContextRunner()
+                .withPropertyValues("app.ai.embedding.enabled=true")
+                .withPropertyValues("app.ai.embedding.provider=siliconflow")
+                .withPropertyValues("app.ai.embedding.siliconflow.api-key=sf-test-key")
+                .withPropertyValues("app.ai.embedding.siliconflow.base-url=https://api.siliconflow.cn")
+                .withPropertyValues("app.ai.embedding.siliconflow.model=Qwen/Qwen3-Embedding-8B")
+                .withPropertyValues("app.ai.embedding.dimensions=1536")
+                .withConfiguration(AutoConfigurations.of(
+                        HttpMessageConvertersAutoConfiguration.class,
+                        RestClientAutoConfiguration.class,
+                        AiEmbeddingConfiguration.class
+                ))
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(EmbeddingPort.class);
+                    assertThat(context).hasSingleBean(SiliconFlowEmbeddingPort.class);
+                });
     }
 
     @Test
